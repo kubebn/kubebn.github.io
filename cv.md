@@ -4,7 +4,7 @@ Senior AI Platform Engineer, GPU and Kubernetes infrastructure
 
 Dubai, UAE · [bnovickovs@gmail.com](mailto:bnovickovs@gmail.com) · [github.com/kubebn](https://github.com/kubebn) · [linkedin.com/in/bnovickovs](https://www.linkedin.com/in/bnovickovs/) · [kubebn.github.io/blog](https://kubebn.github.io/blog/)
 
-British and Latvian citizen · UAE Golden Visa
+British and Latvian citizen
 
 ## Summary
 
