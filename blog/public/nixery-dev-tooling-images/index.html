@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head><script src="/blog/livereload.js?mindelay=10&amp;v=2&amp;port=1313&amp;path=blog/livereload" data-no-instant defer></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Quickly Prepare Your Tooling with Nixery.dev: No Dockerfile Needed - Boriss Novickovs</title>
+<meta name="description" content="Container images with the tools you need, built from the image name.">
+<link rel="canonical" href="http://localhost:1313/blog/nixery-dev-tooling-images/">
+<link rel="alternate" type="application/rss+xml" title="Boriss Novickovs - Blog" href="http://localhost:1313/blog/index.xml">
+<link rel="stylesheet" href="/blog/base.css">
+<link rel="stylesheet" href="/blog/blog.css">
+</head>
+<body>
+<main>
+<nav>
+<a href="/blog/">Blog</a>
+<a href="/">CV</a>
+<a href="/blog/index.xml">RSS</a>
+</nav>
+
+<article>
+<h1>Quickly Prepare Your Tooling with Nixery.dev: No Dockerfile Needed</h1>
+<p class="meta"><time datetime="2025-03-14">14 March 2025</time> · <a href="/blog/tags/docker/">docker</a> · <a href="/blog/tags/containers/">containers</a> · <a href="/blog/tags/dockerfile/">dockerfile</a> · <a href="/blog/tags/nixery/">nixery</a></p>
+<p>If you’ve ever been too lazy to write a proper Dockerfile to set up your environment, Nixery.dev has got you covered. It allows you to quickly assemble containers with the exact tools you need, without the hassle of creating and managing a Dockerfile.</p>
+<p>Let’s say you need an environment with kubectl, jq, yq, and helm all in place. Instead of writing a Dockerfile or manually installing each tool, you can get a pre-configured image in no time using Nixery.dev.</p>
+<p>With Nixery, all you need to do is specify the tools you need in the URL. For example, to get a shell with kubectl, jq, yq, and helm, just use this URL:</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">docker run -it nixery.dev/shell/kubectl/jq/yq/helm
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">Unable to find image <span class="s1">&#39;nixery.dev/shell/kubectl/jq/yq/helm:latest&#39;</span> locally
+</span></span><span class="line"><span class="cl">latest: Pulling from shell/kubectl/jq/yq/helm
+</span></span><span class="line"><span class="cl">7bd0d820be49: Already exists
+</span></span><span class="line"><span class="cl">cdd7895d7577: Already exists
+</span></span><span class="line"><span class="cl">de6cb50335aa: Pull <span class="nb">complete</span>
+</span></span><span class="line"><span class="cl">11720475aae7: Pull <span class="nb">complete</span>
+</span></span><span class="line"><span class="cl">b8ff367d8a2d: Pull <span class="nb">complete</span>
+</span></span><span class="line"><span class="cl">f6ff9498ab9c: Pull <span class="nb">complete</span>
+</span></span><span class="line"><span class="cl">1d17c684d513: Pull <span class="nb">complete</span>
+</span></span><span class="line"><span class="cl">913f63e3401f: Pull <span class="nb">complete</span>
+</span></span><span class="line"><span class="cl">14a855609149: Pull <span class="nb">complete</span>
+</span></span><span class="line"><span class="cl">3d5094a0f4f3: Pull <span class="nb">complete</span>
+</span></span><span class="line"><span class="cl">e90094fbdef4: Pull <span class="nb">complete</span>
+</span></span><span class="line"><span class="cl">7e3feab0b197: Pull <span class="nb">complete</span>
+</span></span><span class="line"><span class="cl">262f49f707da: Pull <span class="nb">complete</span>
+</span></span><span class="line"><span class="cl">9a33ef4edb1b: Pull <span class="nb">complete</span>
+</span></span><span class="line"><span class="cl">2b2ece68abe5: Pull <span class="nb">complete</span>
+</span></span><span class="line"><span class="cl">505ed7a4fa00: Pull <span class="nb">complete</span>
+</span></span><span class="line"><span class="cl">f68eb5b9e907: Pull <span class="nb">complete</span>
+</span></span><span class="line"><span class="cl">7d2670c677e3: Pull <span class="nb">complete</span>
+</span></span><span class="line"><span class="cl">b5eceb4adf47: Pull <span class="nb">complete</span>
+</span></span><span class="line"><span class="cl">d0f6822fe6ec: Pull <span class="nb">complete</span>
+</span></span><span class="line"><span class="cl">90548e6cb522: Pull <span class="nb">complete</span>
+</span></span><span class="line"><span class="cl">c06288390ee6: Pull <span class="nb">complete</span>
+</span></span><span class="line"><span class="cl">a6592313490f: Pull <span class="nb">complete</span>
+</span></span><span class="line"><span class="cl">a7172b4ea41b: Pull <span class="nb">complete</span>
+</span></span><span class="line"><span class="cl">4e6f2304a814: Pull <span class="nb">complete</span>
+</span></span><span class="line"><span class="cl">a90445f26e1d: Pull <span class="nb">complete</span>
+</span></span><span class="line"><span class="cl">ff7b4358edf4: Pull <span class="nb">complete</span>
+</span></span><span class="line"><span class="cl">cff643889033: Pull <span class="nb">complete</span>
+</span></span><span class="line"><span class="cl">046661f70676: Pull <span class="nb">complete</span>
+</span></span><span class="line"><span class="cl">fa94a058e6b0: Pull <span class="nb">complete</span>
+</span></span><span class="line"><span class="cl">49d2ea9475ef: Pull <span class="nb">complete</span>
+</span></span><span class="line"><span class="cl">b326b3073570: Pull <span class="nb">complete</span>
+</span></span><span class="line"><span class="cl">Digest: sha256:da377dc6d7e9091fbc30eecb8aeee5dd89aef6571fba018594c68d581a2f911e
+</span></span><span class="line"><span class="cl">Status: Downloaded newer image <span class="k">for</span> nixery.dev/shell/kubectl/jq/yq/helm:latest
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">bash-5.2# helm --version
+</span></span><span class="line"><span class="cl">Helm 0.9.0
+</span></span><span class="line"><span class="cl">bash-5.2# jq --version
+</span></span><span class="line"><span class="cl">jq-1.7.1
+</span></span><span class="line"><span class="cl">bash-5.2# yq --version
+</span></span><span class="line"><span class="cl">yq 3.4.3
+</span></span><span class="line"><span class="cl">bash-5.2# kubectl version
+</span></span><span class="line"><span class="cl">Client Version: v1.32.1
+</span></span><span class="line"><span class="cl">Kustomize Version: v5.5.0
+</span></span></code></pre></div><p>This command will give you a shell with all the necessary tools pre-installed, ready to use right away.</p>
+<ul>
+<li>Quick and Easy: No need for Dockerfile management or custom setup scripts.</li>
+<li>Customizable: Add only the tools you need by simply modifying the URL.</li>
+<li>Lightweight: Avoid creating large, bloated images with unnecessary dependencies.</li>
+</ul>
+<p>Next time you&rsquo;re in a hurry, or just feeling a bit too lazy to create a Dockerfile, Nixery.dev is a great tool to have in your back pocket!</p>
+
+</article>
+
+</main>
+</body>
+</html>

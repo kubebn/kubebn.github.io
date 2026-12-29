@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+	<channel>
+		<title>gpu on Boriss Novickovs - Blog</title>
+		<link>http://localhost:1313/blog/tags/gpu/</link>
+		<description>Recent content in gpu on Boriss Novickovs - Blog</description>
+		<generator>Hugo</generator>
+		<language>en</language>
+		
+		
+		
+		
+			<lastBuildDate>Fri, 12 Sep 2025 06:01:10 +0000</lastBuildDate>
+		
+			<atom:link href="http://localhost:1313/blog/tags/gpu/index.xml" rel="self" type="application/rss+xml" />
+			<item>
+				<title>Running Talos Linux with GPU Passthrough on QEMU</title>
+				<link>http://localhost:1313/blog/talos-gpu-passthrough-qemu/</link>
+				<pubDate>Fri, 12 Sep 2025 06:01:10 +0000</pubDate>
+				<guid>http://localhost:1313/blog/talos-gpu-passthrough-qemu/</guid>
+				<description>&lt;p&gt;I’ve been spending a lot of time with Talos Linux&lt;br&gt;&#xA;lately. It’s awesome for running Kubernetes in a minimal, immutable way. But there’s always that moment when you go:&lt;/p&gt;&#xA;&lt;p&gt;Talos is lightweight, QEMU is great for homelabs, but GPU passthrough is where things get a bit hacky. So I decided to make it work — and I put the results in a repo:&lt;/p&gt;&#xA;&lt;p&gt;&lt;a href=&#34;https://github.com/kubebn/talos-qemu-gpu-passthrough&#34;&gt;https://github.com/kubebn/talos-qemu-gpu-passthrough&lt;/a&gt;&lt;/p&gt;&#xA;&lt;p&gt;Running Talos on QEMU is easy enough. Spin up a VM, boot the ISO, apply a machine config — done. But once I needed NVIDIA GPU support for workloads (think AI/ML testing or just experimenting with device plugins).&lt;/p&gt;</description>
+			</item>
+	</channel>
+</rss>

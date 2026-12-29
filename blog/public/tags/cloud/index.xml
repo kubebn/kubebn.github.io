@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+	<channel>
+		<title>cloud on Boriss Novickovs - Blog</title>
+		<link>http://localhost:1313/blog/tags/cloud/</link>
+		<description>Recent content in cloud on Boriss Novickovs - Blog</description>
+		<generator>Hugo</generator>
+		<language>en</language>
+		
+		
+		
+		
+			<lastBuildDate>Tue, 25 Mar 2025 08:00:32 +0000</lastBuildDate>
+		
+			<atom:link href="http://localhost:1313/blog/tags/cloud/index.xml" rel="self" type="application/rss+xml" />
+			<item>
+				<title>Hybrid k8s cluster | Talos &amp; Kubespan | Kilo wireguard</title>
+				<link>http://localhost:1313/blog/hybrid-k8s-talos-kubespan-kilo/</link>
+				<pubDate>Tue, 25 Mar 2025 08:00:32 +0000</pubDate>
+				<guid>http://localhost:1313/blog/hybrid-k8s-talos-kubespan-kilo/</guid>
+				<description>&lt;p&gt;I was interested in trying out a hybrid Kubernetes setup and exploring some use cases.&lt;/p&gt;&#xA;&lt;p&gt;This setup involves creating three control plane (master) nodes in the cloud (AWS) and booting Talos worker nodes on-premises, then connecting them to the master nodes in the cloud.&lt;/p&gt;&#xA;&lt;p&gt;When it comes to on-premises worker nodes, you have the flexibility to choose any solution that fits your needs. Whether you&amp;rsquo;re using a hypervisor or even local QEMU virtual machines, the choice is entirely up to you. In this guide, I will be using Proxmox because it makes things easier for me.&lt;/p&gt;</description>
+			</item>
+	</channel>
+</rss>

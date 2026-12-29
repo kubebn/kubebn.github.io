@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8" standalone="yes"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
+	<channel>
+		<title>dockerfile on Boriss Novickovs - Blog</title>
+		<link>http://localhost:1313/blog/tags/dockerfile/</link>
+		<description>Recent content in dockerfile on Boriss Novickovs - Blog</description>
+		<generator>Hugo</generator>
+		<language>en</language>
+		
+		
+		
+		
+			<lastBuildDate>Fri, 14 Mar 2025 07:46:40 +0000</lastBuildDate>
+		
+			<atom:link href="http://localhost:1313/blog/tags/dockerfile/index.xml" rel="self" type="application/rss+xml" />
+			<item>
+				<title>Quickly Prepare Your Tooling with Nixery.dev: No Dockerfile Needed</title>
+				<link>http://localhost:1313/blog/nixery-dev-tooling-images/</link>
+				<pubDate>Fri, 14 Mar 2025 07:46:40 +0000</pubDate>
+				<guid>http://localhost:1313/blog/nixery-dev-tooling-images/</guid>
+				<description>&lt;p&gt;If you’ve ever been too lazy to write a proper Dockerfile to set up your environment, Nixery.dev has got you covered. It allows you to quickly assemble containers with the exact tools you need, without the hassle of creating and managing a Dockerfile.&lt;/p&gt;&#xA;&lt;p&gt;Let’s say you need an environment with kubectl, jq, yq, and helm all in place. Instead of writing a Dockerfile or manually installing each tool, you can get a pre-configured image in no time using Nixery.dev.&lt;/p&gt;</description>
+			</item>
+	</channel>
+</rss>

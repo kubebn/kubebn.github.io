@@ -1,0 +1,6 @@
+# Built website and PDFs
+_site/
+blog/.hugo_build.lock
+blog/resources/
+# Old CVs (phone number, home address) and LinkedIn draft
+private/

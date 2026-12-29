@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>{{ if .IsHome }}{{ .Site.Title }}{{ else }}{{ .Title }} - Boriss Novickovs{{ end }}</title>
+{{ with .Description }}<meta name="description" content="{{ . }}">{{ end }}
+<link rel="canonical" href="{{ .Permalink }}">
+<link rel="alternate" type="application/rss+xml" title="{{ .Site.Title }}" href="{{ "index.xml" | absURL }}">
+<link rel="stylesheet" href="{{ "base.css" | relURL }}">
+<link rel="stylesheet" href="{{ "blog.css" | relURL }}">
+</head>
+<body>
+<main>
+<nav>
+<a href="{{ "" | relURL }}">Blog</a>
+<a href="/">CV</a>
+<a href="{{ "index.xml" | relURL }}">RSS</a>
+</nav>
+{{ block "main" . }}{{ end }}
+</main>
+</body>
+</html>

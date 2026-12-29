@@ -1,0 +1,577 @@
+<!doctype html>
+<html lang="en">
+<head><script src="/blog/livereload.js?mindelay=10&amp;v=2&amp;port=1313&amp;path=blog/livereload" data-no-instant defer></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>Hybrid k8s cluster | Talos &amp; Kubespan | Kilo wireguard - Boriss Novickovs</title>
+<meta name="description" content="Control planes in AWS, workers on-prem, joined with KubeSpan and then Kilo, with network benchmarks.">
+<link rel="canonical" href="http://localhost:1313/blog/hybrid-k8s-talos-kubespan-kilo/">
+<link rel="alternate" type="application/rss+xml" title="Boriss Novickovs - Blog" href="http://localhost:1313/blog/index.xml">
+<link rel="stylesheet" href="/blog/base.css">
+<link rel="stylesheet" href="/blog/blog.css">
+</head>
+<body>
+<main>
+<nav>
+<a href="/blog/">Blog</a>
+<a href="/">CV</a>
+<a href="/blog/index.xml">RSS</a>
+</nav>
+
+<article>
+<h1>Hybrid k8s cluster | Talos &amp; Kubespan | Kilo wireguard</h1>
+<p class="meta"><time datetime="2025-03-25">25 March 2025</time> · <a href="/blog/tags/kubernetes/">kubernetes</a> · <a href="/blog/tags/networking/">networking</a> · <a href="/blog/tags/cloud/">cloud</a> · <a href="/blog/tags/proxmox/">proxmox</a></p>
+<p>I was interested in trying out a hybrid Kubernetes setup and exploring some use cases.</p>
+<p>This setup involves creating three control plane (master) nodes in the cloud (AWS) and booting Talos worker nodes on-premises, then connecting them to the master nodes in the cloud.</p>
+<p>When it comes to on-premises worker nodes, you have the flexibility to choose any solution that fits your needs. Whether you&rsquo;re using a hypervisor or even local QEMU virtual machines, the choice is entirely up to you. In this guide, I will be using Proxmox because it makes things easier for me.</p>
+<p>Repository: <a href="https://github.com/kubebn/aws-talos-terraform-hybrid">https://github.com/kubebn/aws-talos-terraform-hybrid</a></p>
+<h2 id="aws-master-nodes-provisioning">AWS master nodes provisioning</h2>
+<ul>
+<li>Setup vars in <code>vars/dev.tfvars</code></li>
+<li>Run Terraform</li>
+</ul>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">terraform apply -var-file<span class="o">=</span>vars/dev.tfvars -auto-approve
+</span></span></code></pre></div><p>Output:</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-hcl" data-lang="hcl"><span class="line"><span class="cl"><span class="nx">local_file</span><span class="p">.</span><span class="nx">kubeconfig</span><span class="o">:</span> <span class="nx">Creating</span><span class="p">...</span>
+</span></span><span class="line"><span class="cl"><span class="nx">local_file</span><span class="p">.</span><span class="nx">kubeconfig</span><span class="o">:</span> <span class="nx">Creation</span> <span class="nx">complete</span> <span class="nx">after</span> <span class="m">0</span><span class="nx">s</span> <span class="p">[</span><span class="nx">id</span><span class="o">=</span><span class="nx">d3443f0dfed1dbbf0e71f99dfbf0684dc1ca8b95</span><span class="p">]</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="nx">Apply</span> <span class="nx">complete</span><span class="o">!</span> <span class="nx">Resources</span><span class="o">:</span> <span class="m">25</span> <span class="nx">added</span><span class="p">,</span> <span class="m">0</span> <span class="nx">changed</span><span class="p">,</span> <span class="m">0</span> <span class="nx">destroyed</span><span class="p">.</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="nx">Outputs</span><span class="o">:</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="nx">control_plane_private_ips</span> <span class="o">=</span> <span class="nb">tolist</span><span class="p">([</span>
+</span></span><span class="line"><span class="cl">  <span class="s2">&#34;192.168.1.135&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">  <span class="s2">&#34;192.168.2.122&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">  <span class="s2">&#34;192.168.0.157&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl"><span class="p">])</span>
+</span></span><span class="line"><span class="cl"><span class="nx">control_plane_public_ips</span> <span class="o">=</span> <span class="nb">tolist</span><span class="p">([</span>
+</span></span><span class="line"><span class="cl">  <span class="s2">&#34;18.184.164.166&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">  <span class="s2">&#34;3.122.238.249&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl">  <span class="s2">&#34;3.77.57.73&#34;</span><span class="p">,</span>
+</span></span><span class="line"><span class="cl"><span class="p">])</span>
+</span></span></code></pre></div><p>Install <code>talosctl</code> and <code>kubectl</code>:</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">curl -sL https://talos.dev/install <span class="p">|</span> sh
+</span></span><span class="line"><span class="cl">curl -LO <span class="s2">&#34;https://dl.k8s.io/release/</span><span class="k">$(</span>curl -L -s https://dl.k8s.io/release/stable.txt<span class="k">)</span><span class="s2">/bin/linux/amd64/kubectl&#34;</span>
+</span></span><span class="line"><span class="cl">sudo install -o root -g root -m <span class="m">0755</span> kubectl /usr/local/bin/kubectl
+</span></span></code></pre></div><p>Apply <code>kubeconfig</code> and <code>talosconfig</code> files. These are generated in the same folder where the terraform apply command was executed.</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="nb">export</span> <span class="nv">TALOSCONFIG</span><span class="o">=</span><span class="s2">&#34;</span><span class="si">${</span><span class="nv">PWD</span><span class="si">}</span><span class="s2">/talosconfig&#34;</span>
+</span></span><span class="line"><span class="cl"><span class="nb">export</span> <span class="nv">KUBECONFIG</span><span class="o">=</span><span class="si">${</span><span class="nv">PWD</span><span class="si">}</span>/kubeconfig
+</span></span></code></pre></div><p>After that, you will see that the master nodes are ready, Kubespan is up, and Cilium is fully installed:</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">kubectl get node -o wide
+</span></span><span class="line"><span class="cl">NAME                 STATUS   ROLES           AGE     VERSION   INTERNAL-IP      EXTERNAL-IP        OS-IMAGE         KERNEL-VERSION   CONTAINER-RUNTIME
+</span></span><span class="line"><span class="cl">aws-controlplane-1   Ready    control-plane   2m25s   v1.32.3   192.168.1.135    18.184.164.166     Talos <span class="o">(</span>v1.9.5<span class="o">)</span>   6.12.18-talos    containerd://2.0.3
+</span></span><span class="line"><span class="cl">aws-controlplane-2   Ready    control-plane   2m36s   v1.32.3   192.168.2.122    3.122.238.249      Talos <span class="o">(</span>v1.9.5<span class="o">)</span>   6.12.18-talos    containerd://2.0.3
+</span></span><span class="line"><span class="cl">aws-controlplane-3   Ready    control-plane   2m24s   v1.32.3   192.168.0.157    3.77.57.73         Talos <span class="o">(</span>v1.9.5<span class="o">)</span>   6.12.18-talos    containerd://2.0.3
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">kubectl get po -A
+</span></span><span class="line"><span class="cl">NAMESPACE     NAME                                              READY   STATUS      RESTARTS        AGE
+</span></span><span class="line"><span class="cl">kube-system   cilium-599jz                                      1/1     Running     <span class="m">0</span>               80s
+</span></span><span class="line"><span class="cl">kube-system   cilium-5j6wl                                      1/1     Running     <span class="m">0</span>               80s
+</span></span><span class="line"><span class="cl">kube-system   cilium-fkkwv                                      1/1     Running     <span class="m">0</span>               80s
+</span></span><span class="line"><span class="cl">kube-system   cilium-install-tkfrf                              0/1     Completed   <span class="m">0</span>               111s
+</span></span><span class="line"><span class="cl">kube-system   cilium-operator-657bdd678b-lxblc                  1/1     Running     <span class="m">0</span>               80s
+</span></span><span class="line"><span class="cl">kube-system   coredns-578d4f8ffc-5lqfm                          1/1     Running     <span class="m">0</span>               111s
+</span></span><span class="line"><span class="cl">kube-system   coredns-578d4f8ffc-n4hwz                          1/1     Running     <span class="m">0</span>               111s
+</span></span><span class="line"><span class="cl">kube-system   kube-apiserver-aws-controlplane-1                 1/1     Running     <span class="m">0</span>               79s
+</span></span><span class="line"><span class="cl">kube-system   kube-apiserver-aws-controlplane-2                 1/1     Running     <span class="m">0</span>               107s
+</span></span><span class="line"><span class="cl">kube-system   kube-apiserver-aws-controlplane-3                 1/1     Running     <span class="m">0</span>               80s
+</span></span><span class="line"><span class="cl">kube-system   kube-controller-manager-aws-controlplane-1        1/1     Running     <span class="m">2</span> <span class="o">(</span>2m11s ago<span class="o">)</span>   79s
+</span></span><span class="line"><span class="cl">kube-system   kube-controller-manager-aws-controlplane-2        1/1     Running     <span class="m">0</span>               107s
+</span></span><span class="line"><span class="cl">kube-system   kube-controller-manager-aws-controlplane-3        1/1     Running     <span class="m">0</span>               80s
+</span></span><span class="line"><span class="cl">kube-system   kube-scheduler-aws-controlplane-1                 1/1     Running     <span class="m">2</span> <span class="o">(</span>2m11s ago<span class="o">)</span>   79s
+</span></span><span class="line"><span class="cl">kube-system   kube-scheduler-aws-controlplane-2                 1/1     Running     <span class="m">0</span>               107s
+</span></span><span class="line"><span class="cl">kube-system   kube-scheduler-aws-controlplane-3                 1/1     Running     <span class="m">0</span>               80s
+</span></span><span class="line"><span class="cl">kube-system   talos-cloud-controller-manager-599fddb46d-9mmdk   1/1     Running     <span class="m">0</span>               111s
+</span></span></code></pre></div><h2 id="important-notes-for-talos-machine-configuration-on-master-nodes">Important Notes for Talos Machine Configuration on Master Nodes</h2>
+<p>We want to filter out the AWS private VPC from Kubespan, as on-premise workers won&rsquo;t be aware of it anyway.</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="w">        </span><span class="nt">kubespan</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">            </span><span class="nt">enabled</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">            </span><span class="nt">filters</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">                </span><span class="nt">endpoints</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">                </span>- <span class="l">0.0.0.0/0</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">                </span>- <span class="s1">&#39;!${vpc_subnet}&#39;</span><span class="w">
+</span></span></span></code></pre></div><p>Although, we have configured both kubelet and etcd to use the internal subnet.</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="w">    </span><span class="nt">kubelet</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">nodeIP</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">          </span><span class="nt">validSubnets</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">            </span>- <span class="l">${vpc_subnet}</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">etcd</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">extraArgs</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">          </span><span class="nt">election-timeout</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;5000&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">          </span><span class="nt">heartbeat-interval</span><span class="p">:</span><span class="w"> </span><span class="s2">&#34;1000&#34;</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">advertisedSubnets</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">          </span>- <span class="l">${vpc_subnet}</span><span class="w">
+</span></span></span></code></pre></div><p>We have added the kubelet extraArgs for certificate rotation, and Talos CCM will handle that. You can find <a href="https://github.com/siderolabs/talos-cloud-controller-manager?tab=readme-ov-file#controllers">more details here.</a></p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-yaml" data-lang="yaml"><span class="line"><span class="cl"><span class="w">    </span><span class="nt">kubelet</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">defaultRuntimeSeccompProfileEnabled</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">registerWithFQDN</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span><span class="nt">extraArgs</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">          </span><span class="nt">cloud-provider</span><span class="p">:</span><span class="w"> </span><span class="l">external</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">          </span><span class="nt">rotate-server-certificates</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="nn">...</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">    </span><span class="nt">externalCloudProvider</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">enabled</span><span class="p">:</span><span class="w"> </span><span class="kc">true</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">      </span><span class="nt">manifests</span><span class="p">:</span><span class="w">
+</span></span></span><span class="line"><span class="cl"><span class="w">        </span>- <span class="l">https://raw.githubusercontent.com/siderolabs/talos-cloud-controller-manager/main/docs/deploy/cloud-controller-manager.yml</span><span class="w">
+</span></span></span></code></pre></div><h2 id="dhcptftp-configuration-in-proxmox">DHCP/TFTP configuration in Proxmox</h2>
+<p>We have set up networking for virtual machines and LXC containers:</p>
+<ul>
+<li>LAN - 10.1.1.0/24</li>
+<li>Proxmox node - 10.1.1.1</li>
+<li>DHCP/tftp LXC container - 10.1.1.2</li>
+<li>Install curl and docker</li>
+<li>Download vmlinuz and initramfs.xz from Talos release repository.</li>
+<li>Copy matchbox contents into lxc container</li>
+</ul>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">pct create <span class="m">1000</span> local:vztmpl/ubuntu-24.10-standard_24.10-1_amd64.tar.zst <span class="se">\
+</span></span></span><span class="line"><span class="cl">  --hostname net-lxc <span class="se">\
+</span></span></span><span class="line"><span class="cl">  --net0 <span class="nv">name</span><span class="o">=</span>eth0,bridge<span class="o">=</span>vmbr0,ip<span class="o">=</span>10.1.1.2/24,gw<span class="o">=</span>10.1.1.1 <span class="se">\
+</span></span></span><span class="line"><span class="cl">  --nameserver 1.1.1.1 <span class="se">\
+</span></span></span><span class="line"><span class="cl">  --features <span class="nv">keyctl</span><span class="o">=</span>1,nesting<span class="o">=</span><span class="m">1</span> <span class="se">\
+</span></span></span><span class="line"><span class="cl">  --storage local-lvm <span class="se">\
+</span></span></span><span class="line"><span class="cl">  --rootfs local:8 <span class="se">\
+</span></span></span><span class="line"><span class="cl">  --ssh-public-keys .ssh/id_rsa.pub <span class="se">\
+</span></span></span><span class="line"><span class="cl">  --unprivileged<span class="o">=</span><span class="nb">true</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">pct start <span class="m">1000</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">ssh root@10.1.1.2
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">apt update <span class="o">&amp;&amp;</span> apt install curl -y
+</span></span><span class="line"><span class="cl">curl -s https://get.docker.com <span class="p">|</span> sudo bash
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">curl -L  https://github.com/siderolabs/talos/releases/download/v1.9.5/initramfs-amd64.xz -o initramfs-amd64.xz
+</span></span><span class="line"><span class="cl">curl -L  https://github.com/siderolabs/talos/releases/download/v1.9.5/vmlinuz-amd64 -o vmlinuz-amd64
+</span></span></code></pre></div><p>Configure DHCP range, gateway, matchbox endpoint ip address in <code>matchbox/docker-compose.yaml</code> file.</p>
+<p>Start DHCP/TFTP server via docker compose:</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">docker compose up -d
+</span></span><span class="line"><span class="cl">---
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">docker ps
+</span></span><span class="line"><span class="cl">CONTAINER ID   IMAGE                                               COMMAND                  CREATED       STATUS       PORTS     NAMES
+</span></span><span class="line"><span class="cl">9f04e46194bf   quay.io/poseidon/dnsmasq:v0.5.0-32-g4327d60-amd64   <span class="s2">&#34;/usr/sbin/dnsmasq -…&#34;</span>   <span class="m">2</span> hours ago   Up <span class="m">2</span> hours             dnsmasq
+</span></span><span class="line"><span class="cl">5db45718aa0a   root-matchbox                                       <span class="s2">&#34;/matchbox -address=…&#34;</span>   <span class="m">2</span> hours ago   Up <span class="m">2</span> hours             matchbox
+</span></span></code></pre></div><h2 id="connecting-on-premise-workers">Connecting on-premise workers</h2>
+<p>Talos machine configuration for workers is generated by terraform, look for <code>worker.yaml</code>. We are going to apply this to each worker in Proxmox.</p>
+<p><strong>Create VMs</strong></p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="k">for</span> id in <span class="o">{</span>1001..1003<span class="o">}</span><span class="p">;</span> <span class="k">do</span>
+</span></span><span class="line"><span class="cl">  qm create <span class="nv">$id</span> --name vm<span class="nv">$id</span> --memory <span class="m">12088</span> --cores <span class="m">3</span> --net0 virtio,bridge<span class="o">=</span>vmbr0 --ostype l26 --scsihw virtio-scsi-pci --sata0 lvm1:32 --cpu host <span class="o">&amp;&amp;</span> qm start <span class="nv">$id</span>
+</span></span><span class="line"><span class="cl"><span class="k">done</span>
+</span></span></code></pre></div><p><strong>Scan for Talos API open ports and extract IP addresses</strong></p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="nv">WORKER_IPS</span><span class="o">=</span><span class="k">$(</span>nmap -Pn -n -p <span class="m">50000</span> 10.1.1.0/24 -vv <span class="p">|</span> grep <span class="s1">&#39;Discovered&#39;</span> <span class="p">|</span> awk <span class="s1">&#39;{print $6}&#39;</span><span class="k">)</span>
+</span></span></code></pre></div><p><strong>Apply configuration to each discovered IP</strong></p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="nb">echo</span> <span class="s2">&#34;</span><span class="nv">$WORKER_IPS</span><span class="s2">&#34;</span> <span class="p">|</span> <span class="k">while</span> <span class="nb">read</span> -r WORKER_IP<span class="p">;</span> <span class="k">do</span>
+</span></span><span class="line"><span class="cl">  talosctl apply-config --insecure --nodes <span class="nv">$WORKER_IP</span> --file worker.yaml
+</span></span><span class="line"><span class="cl"><span class="k">done</span>
+</span></span></code></pre></div><h2 id="lets-take-a-look-at-the-result">Let’s take a look at the result</h2>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">kubectl get node -o wide
+</span></span><span class="line"><span class="cl">NAME                 STATUS   ROLES           AGE     VERSION   INTERNAL-IP      EXTERNAL-IP        OS-IMAGE         KERNEL-VERSION   CONTAINER-RUNTIME
+</span></span><span class="line"><span class="cl">aws-controlplane-1   Ready    control-plane   2m25s   v1.32.3   192.168.1.135    18.184.164.166     Talos <span class="o">(</span>v1.9.5<span class="o">)</span>   6.12.18-talos    containerd://2.0.3
+</span></span><span class="line"><span class="cl">aws-controlplane-2   Ready    control-plane   2m36s   v1.32.3   192.168.2.122    3.122.238.249      Talos <span class="o">(</span>v1.9.5<span class="o">)</span>   6.12.18-talos    containerd://2.0.3
+</span></span><span class="line"><span class="cl">aws-controlplane-3   Ready    control-plane   2m24s   v1.32.3   192.168.0.157    3.77.57.73         Talos <span class="o">(</span>v1.9.5<span class="o">)</span>   6.12.18-talos    containerd://2.0.3
+</span></span><span class="line"><span class="cl">talos-9mf-ujc        Ready    &lt;none&gt;          29s     v1.32.3   10.1.1.24        &lt;none&gt;             Talos <span class="o">(</span>v1.9.5<span class="o">)</span>   6.12.18-talos    containerd://2.0.3
+</span></span><span class="line"><span class="cl">talos-lv8-bc7        Ready    &lt;none&gt;          29s     v1.32.3   10.1.1.10        &lt;none&gt;             Talos <span class="o">(</span>v1.9.5<span class="o">)</span>   6.12.18-talos    containerd://2.0.3
+</span></span><span class="line"><span class="cl">talos-ohr-1c3        Ready    &lt;none&gt;          29s     v1.32.3   10.1.1.23        &lt;none&gt;             Talos <span class="o">(</span>v1.9.5<span class="o">)</span>   6.12.18-talos    containerd://2.0.3
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">talosctl get kubespanpeerstatuses -n 192.168.1.135,192.168.2.122,192.168.0.157,10.1.1.24,10.1.1.19,10.1.1.12
+</span></span><span class="line"><span class="cl">NODE            NAMESPACE   TYPE                 ID                                             VERSION   LABEL                ENDPOINT                STATE   RX         TX
+</span></span><span class="line"><span class="cl">192.168.1.135   kubespan    KubeSpanPeerStatus   <span class="nv">Hh2ldeBX7kuct6Bynehjdgo6xkcOlZ4yUWWQVBqHLWQ</span><span class="o">=</span>   <span class="m">11</span>        talos-fgw-qpv        proxmo-publicip:53639   up      <span class="m">84312</span>      <span class="m">69860</span>
+</span></span><span class="line"><span class="cl">192.168.1.135   kubespan    KubeSpanPeerStatus   <span class="nv">If8ZqCQ1jp0mFV8igLGpfXpYycQSVBTSlT88YUr7eEM</span><span class="o">=</span>   <span class="m">11</span>        talos-4re-kxo        proxmo-publicip:53923   up      <span class="m">82160</span>      <span class="m">99412</span>
+</span></span><span class="line"><span class="cl">192.168.1.135   kubespan    KubeSpanPeerStatus   iKXIODHF3Tx2b4JsA433j8ey9+CWTKrx5To+4lsofTg<span class="o">=</span>   <span class="m">11</span>        talos-7ye-8j0        proxmo-publicip:51820   up      <span class="m">43608</span>      <span class="m">58280</span>
+</span></span><span class="line"><span class="cl">192.168.1.135   kubespan    KubeSpanPeerStatus   oxU0e9yTFvN+lCGcIO4s13erkWjtIKrVzb8dX+GYLxE<span class="o">=</span>   <span class="m">26</span>        aws-controlplane-3   3.77.57.73:51820        up      <span class="m">7484600</span>    <span class="m">16097980</span>
+</span></span><span class="line"><span class="cl">192.168.1.135   kubespan    KubeSpanPeerStatus   vAHCI1pwTbaP/LHwO0MnCGELXsEstQahS0o9WkdVK0g<span class="o">=</span>   <span class="m">26</span>        aws-controlplane-2   3.122.238.249:51820     up      <span class="m">6742536</span>    <span class="m">15472144</span>
+</span></span><span class="line"><span class="cl">192.168.2.122   kubespan    KubeSpanPeerStatus   <span class="nv">Hh2ldeBX7kuct6Bynehjdgo6xkcOlZ4yUWWQVBqHLWQ</span><span class="o">=</span>   <span class="m">11</span>        talos-fgw-qpv        proxmo-publicip:53639   up      <span class="m">178960</span>     <span class="m">354776</span>
+</span></span><span class="line"><span class="cl">192.168.2.122   kubespan    KubeSpanPeerStatus   <span class="nv">If8ZqCQ1jp0mFV8igLGpfXpYycQSVBTSlT88YUr7eEM</span><span class="o">=</span>   <span class="m">11</span>        talos-4re-kxo        proxmo-publicip:53923   up      <span class="m">232064</span>     <span class="m">897928</span>
+</span></span><span class="line"><span class="cl">192.168.2.122   kubespan    KubeSpanPeerStatus   iKXIODHF3Tx2b4JsA433j8ey9+CWTKrx5To+4lsofTg<span class="o">=</span>   <span class="m">11</span>        talos-7ye-8j0        proxmo-publicip:51820   up      <span class="m">92856</span>      <span class="m">254520</span>
+</span></span><span class="line"><span class="cl">192.168.2.122   kubespan    KubeSpanPeerStatus   oxU0e9yTFvN+lCGcIO4s13erkWjtIKrVzb8dX+GYLxE<span class="o">=</span>   <span class="m">23</span>        aws-controlplane-3   3.77.57.73:51820        up      <span class="m">1557896</span>    <span class="m">1954328</span>
+</span></span><span class="line"><span class="cl">192.168.2.122   kubespan    KubeSpanPeerStatus   uzi7NCL64o+ILeyqa6/Pq0UWdcVyfjWulZQB+a2Av30<span class="o">=</span>   <span class="m">27</span>        aws-controlplane-1   18.184.164.166:51820    up      <span class="m">15506236</span>   <span class="m">6773440</span>
+</span></span><span class="line"><span class="cl">192.168.0.157   kubespan    KubeSpanPeerStatus   <span class="nv">Hh2ldeBX7kuct6Bynehjdgo6xkcOlZ4yUWWQVBqHLWQ</span><span class="o">=</span>   <span class="m">11</span>        talos-fgw-qpv        proxmo-publicip:53639   up      <span class="m">261464</span>     <span class="m">916524</span>
+</span></span><span class="line"><span class="cl">192.168.0.157   kubespan    KubeSpanPeerStatus   <span class="nv">If8ZqCQ1jp0mFV8igLGpfXpYycQSVBTSlT88YUr7eEM</span><span class="o">=</span>   <span class="m">11</span>        talos-4re-kxo        proxmo-publicip:53923   up      <span class="m">141868</span>     <span class="m">277180</span>
+</span></span><span class="line"><span class="cl">192.168.0.157   kubespan    KubeSpanPeerStatus   iKXIODHF3Tx2b4JsA433j8ey9+CWTKrx5To+4lsofTg<span class="o">=</span>   <span class="m">11</span>        talos-7ye-8j0        proxmo-publicip:51820   up      <span class="m">172996</span>     <span class="m">830504</span>
+</span></span><span class="line"><span class="cl">192.168.0.157   kubespan    KubeSpanPeerStatus   uzi7NCL64o+ILeyqa6/Pq0UWdcVyfjWulZQB+a2Av30<span class="o">=</span>   <span class="m">25</span>        aws-controlplane-1   18.184.164.166:51820    up      <span class="m">16126096</span>   <span class="m">7507456</span>
+</span></span><span class="line"><span class="cl">192.168.0.157   kubespan    KubeSpanPeerStatus   vAHCI1pwTbaP/LHwO0MnCGELXsEstQahS0o9WkdVK0g<span class="o">=</span>   <span class="m">24</span>        aws-controlplane-2   3.122.238.249:51820     up      <span class="m">1954180</span>    <span class="m">1557896</span>
+</span></span><span class="line"><span class="cl">10.1.1.24       kubespan    KubeSpanPeerStatus   <span class="nv">Hh2ldeBX7kuct6Bynehjdgo6xkcOlZ4yUWWQVBqHLWQ</span><span class="o">=</span>   <span class="m">10</span>        talos-fgw-qpv        10.1.1.12:51820         up      <span class="m">12204</span>      <span class="m">11960</span>
+</span></span><span class="line"><span class="cl">10.1.1.24       kubespan    KubeSpanPeerStatus   iKXIODHF3Tx2b4JsA433j8ey9+CWTKrx5To+4lsofTg<span class="o">=</span>   <span class="m">10</span>        talos-7ye-8j0        10.1.1.19:51820         up      <span class="m">16316</span>      <span class="m">15624</span>
+</span></span><span class="line"><span class="cl">10.1.1.24       kubespan    KubeSpanPeerStatus   oxU0e9yTFvN+lCGcIO4s13erkWjtIKrVzb8dX+GYLxE<span class="o">=</span>   <span class="m">10</span>        aws-controlplane-3   3.77.57.73:51820        up      <span class="m">278988</span>     <span class="m">143592</span>
+</span></span><span class="line"><span class="cl">10.1.1.24       kubespan    KubeSpanPeerStatus   uzi7NCL64o+ILeyqa6/Pq0UWdcVyfjWulZQB+a2Av30<span class="o">=</span>   <span class="m">10</span>        aws-controlplane-1   18.184.164.166:51820    up      <span class="m">100932</span>     <span class="m">84220</span>
+</span></span><span class="line"><span class="cl">10.1.1.24       kubespan    KubeSpanPeerStatus   vAHCI1pwTbaP/LHwO0MnCGELXsEstQahS0o9WkdVK0g<span class="o">=</span>   <span class="m">10</span>        aws-controlplane-2   3.122.238.249:51820     up      <span class="m">897880</span>     <span class="m">231472</span>
+</span></span><span class="line"><span class="cl">10.1.1.19       kubespan    KubeSpanPeerStatus   <span class="nv">Hh2ldeBX7kuct6Bynehjdgo6xkcOlZ4yUWWQVBqHLWQ</span><span class="o">=</span>   <span class="m">10</span>        talos-fgw-qpv        10.1.1.12:51820         up      <span class="m">12692</span>      <span class="m">12732</span>
+</span></span><span class="line"><span class="cl">10.1.1.19       kubespan    KubeSpanPeerStatus   <span class="nv">If8ZqCQ1jp0mFV8igLGpfXpYycQSVBTSlT88YUr7eEM</span><span class="o">=</span>   <span class="m">10</span>        talos-4re-kxo        10.1.1.24:51820         up      <span class="m">15476</span>      <span class="m">16316</span>
+</span></span><span class="line"><span class="cl">10.1.1.19       kubespan    KubeSpanPeerStatus   oxU0e9yTFvN+lCGcIO4s13erkWjtIKrVzb8dX+GYLxE<span class="o">=</span>   <span class="m">10</span>        aws-controlplane-3   3.77.57.73:51820        up      <span class="m">832688</span>     <span class="m">176132</span>
+</span></span><span class="line"><span class="cl">10.1.1.19       kubespan    KubeSpanPeerStatus   uzi7NCL64o+ILeyqa6/Pq0UWdcVyfjWulZQB+a2Av30<span class="o">=</span>   <span class="m">10</span>        aws-controlplane-1   18.184.164.166:51820    up      <span class="m">59680</span>      <span class="m">45224</span>
+</span></span><span class="line"><span class="cl">10.1.1.19       kubespan    KubeSpanPeerStatus   vAHCI1pwTbaP/LHwO0MnCGELXsEstQahS0o9WkdVK0g<span class="o">=</span>   <span class="m">10</span>        aws-controlplane-2   3.122.238.249:51820     up      <span class="m">255472</span>     <span class="m">94296</span>
+</span></span><span class="line"><span class="cl">10.1.1.12       kubespan    KubeSpanPeerStatus   <span class="nv">If8ZqCQ1jp0mFV8igLGpfXpYycQSVBTSlT88YUr7eEM</span><span class="o">=</span>   <span class="m">10</span>        talos-4re-kxo        10.1.1.24:51820         up      <span class="m">11812</span>      <span class="m">12204</span>
+</span></span><span class="line"><span class="cl">10.1.1.12       kubespan    KubeSpanPeerStatus   iKXIODHF3Tx2b4JsA433j8ey9+CWTKrx5To+4lsofTg<span class="o">=</span>   <span class="m">10</span>        talos-7ye-8j0        10.1.1.19:51820         up      <span class="m">12732</span>      <span class="m">12840</span>
+</span></span><span class="line"><span class="cl">10.1.1.12       kubespan    KubeSpanPeerStatus   oxU0e9yTFvN+lCGcIO4s13erkWjtIKrVzb8dX+GYLxE<span class="o">=</span>   <span class="m">10</span>        aws-controlplane-3   3.77.57.73:51820        up      <span class="m">920660</span>     <span class="m">265640</span>
+</span></span><span class="line"><span class="cl">10.1.1.12       kubespan    KubeSpanPeerStatus   uzi7NCL64o+ILeyqa6/Pq0UWdcVyfjWulZQB+a2Av30<span class="o">=</span>   <span class="m">10</span>        aws-controlplane-1   18.184.164.166:51820    up      <span class="m">67776</span>      <span class="m">82092</span>
+</span></span><span class="line"><span class="cl">10.1.1.12       kubespan    KubeSpanPeerStatus   vAHCI1pwTbaP/LHwO0MnCGELXsEstQahS0o9WkdVK0g<span class="o">=</span>   <span class="m">10</span>        aws-controlplane-2   3.122.238.249:51820     up      <span class="m">355552</span>     <span class="m">180240</span>
+</span></span></code></pre></div><p><strong>Let’s check if the Kubernetes networking is functioning correctly:</strong></p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">kubectl create ns network-test
+</span></span><span class="line"><span class="cl">kubectl label ns network-test pod-security.kubernetes.io/enforce<span class="o">=</span>privileged
+</span></span><span class="line"><span class="cl">kubectl apply -f https://raw.githubusercontent.com/cilium/cilium/refs/heads/main/examples/kubernetes/connectivity-check/connectivity-check.yaml -n network-test
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">kubectl get po -n network-test
+</span></span><span class="line"><span class="cl">NAME                                                     READY   STATUS    RESTARTS   AGE
+</span></span><span class="line"><span class="cl">echo-a-54dcdd77c-6wjnw                                   1/1     Running   <span class="m">0</span>          62s
+</span></span><span class="line"><span class="cl">echo-b-549fdb8f8c-j4sw7                                  1/1     Running   <span class="m">0</span>          61s
+</span></span><span class="line"><span class="cl">echo-b-host-7cfdb688b7-ppz9f                             1/1     Running   <span class="m">0</span>          61s
+</span></span><span class="line"><span class="cl">host-to-b-multi-node-clusterip-c54bf67bf-hhm5h           1/1     Running   <span class="m">0</span>          60s
+</span></span><span class="line"><span class="cl">host-to-b-multi-node-headless-55f66fc4c7-f8fc4           1/1     Running   <span class="m">0</span>          60s
+</span></span><span class="line"><span class="cl">pod-to-a-5f56dc8c9b-kk6c2                                1/1     Running   <span class="m">0</span>          61s
+</span></span><span class="line"><span class="cl">pod-to-a-allowed-cnp-5dc859fd98-pvxzj                    1/1     Running   <span class="m">0</span>          61s
+</span></span><span class="line"><span class="cl">pod-to-a-denied-cnp-68976d7584-wm52m                     1/1     Running   <span class="m">0</span>          61s
+</span></span><span class="line"><span class="cl">pod-to-b-intra-node-nodeport-5884978697-c5rs2            1/1     Running   <span class="m">0</span>          60s
+</span></span><span class="line"><span class="cl">pod-to-b-multi-node-clusterip-7d65578cf5-2jh97           1/1     Running   <span class="m">0</span>          61s
+</span></span><span class="line"><span class="cl">pod-to-b-multi-node-headless-8557d86d6f-shvzx            1/1     Running   <span class="m">0</span>          61s
+</span></span><span class="line"><span class="cl">pod-to-b-multi-node-nodeport-7847b5df8f-9kg89            1/1     Running   <span class="m">0</span>          60s
+</span></span><span class="line"><span class="cl">pod-to-external-1111-797c647566-666l4                    1/1     Running   <span class="m">0</span>          61s
+</span></span><span class="line"><span class="cl">pod-to-external-fqdn-allow-google-cnp-5688c867dd-dkvpk   0/1     Running   <span class="m">0</span>          61s <span class="c1"># can be ignored</span>
+</span></span></code></pre></div><h2 id="kubernetes-network-benchmark">Kubernetes Network Benchmark</h2>
+<p>We will use <a href="https://github.com/InfraBuilder/k8s-bench-suite">k8s-bench-suite</a> to benchmark networking performance between the nodes.</p>
+<p><strong>From the control plane to worker:</strong></p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">kubectl taint nodes aws-controlplane-1 node-role.kubernetes.io/control-plane:NoSchedule-
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">knb --verbose --client-node aws-controlplane-1 --server-node talos-4re-kxo
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="o">=========================================================</span>
+</span></span><span class="line"><span class="cl"> Benchmark <span class="nv">Results</span>
+</span></span><span class="line"><span class="cl"><span class="o">=========================================================</span>
+</span></span><span class="line"><span class="cl"> Name            : knb-3420914
+</span></span><span class="line"><span class="cl"> Date            : 2025-03-18 04:14:12 UTC
+</span></span><span class="line"><span class="cl"> Generator       : knb
+</span></span><span class="line"><span class="cl"> Version         : 1.5.0
+</span></span><span class="line"><span class="cl"> Server          : talos-4re-kxo
+</span></span><span class="line"><span class="cl"> Client          : aws-controlplane-1
+</span></span><span class="line"><span class="cl"> UDP Socket size : <span class="nv">auto</span>
+</span></span><span class="line"><span class="cl"><span class="o">=========================================================</span>
+</span></span><span class="line"><span class="cl">  Discovered CPU         : Intel<span class="o">(</span>R<span class="o">)</span> Xeon<span class="o">(</span>R<span class="o">)</span> Gold <span class="m">6240</span> CPU @ 2.60GHz
+</span></span><span class="line"><span class="cl">  Discovered Kernel      : 6.12.18-talos
+</span></span><span class="line"><span class="cl">  Discovered k8s version :
+</span></span><span class="line"><span class="cl">  Discovered MTU         : <span class="m">1420</span>
+</span></span><span class="line"><span class="cl">  Idle :
+</span></span><span class="line"><span class="cl">    <span class="nv">bandwidth</span> <span class="o">=</span> <span class="m">0</span> Mbit/s
+</span></span><span class="line"><span class="cl">    client <span class="nv">cpu</span> <span class="o">=</span> total 13.45% <span class="o">(</span>user 3.81%, nice 0.00%, system 2.92%, iowait 0.53%, steal 6.19%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">    server <span class="nv">cpu</span> <span class="o">=</span> total 3.28% <span class="o">(</span>user 1.75%, nice 0.00%, system 1.53%, iowait 0.00%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">    client <span class="nv">ram</span> <span class="o">=</span> <span class="m">985</span> MB
+</span></span><span class="line"><span class="cl">    server <span class="nv">ram</span> <span class="o">=</span> <span class="m">673</span> MB
+</span></span><span class="line"><span class="cl">  Pod to pod :
+</span></span><span class="line"><span class="cl">    TCP :
+</span></span><span class="line"><span class="cl">      <span class="nv">bandwidth</span> <span class="o">=</span> <span class="m">887</span> Mbit/s
+</span></span><span class="line"><span class="cl">      client <span class="nv">cpu</span> <span class="o">=</span> total 75.29% <span class="o">(</span>user 4.07%, nice 0.00%, system 57.20%, iowait 0.29%, steal 13.73%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      server <span class="nv">cpu</span> <span class="o">=</span> total 36.16% <span class="o">(</span>user 2.06%, nice 0.00%, system 34.10%, iowait 0.00%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      client <span class="nv">ram</span> <span class="o">=</span> <span class="m">995</span> MB
+</span></span><span class="line"><span class="cl">      server <span class="nv">ram</span> <span class="o">=</span> <span class="m">697</span> MB
+</span></span><span class="line"><span class="cl">    UDP :
+</span></span><span class="line"><span class="cl">      <span class="nv">bandwidth</span> <span class="o">=</span> <span class="m">350</span> Mbit/s
+</span></span><span class="line"><span class="cl">      client <span class="nv">cpu</span> <span class="o">=</span> total 79.95% <span class="o">(</span>user 6.68%, nice 0.00%, system 54.20%, iowait 0.22%, steal 18.85%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      server <span class="nv">cpu</span> <span class="o">=</span> total 20.95% <span class="o">(</span>user 2.61%, nice 0.00%, system 18.34%, iowait 0.00%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      client <span class="nv">ram</span> <span class="o">=</span> <span class="m">1000</span> MB
+</span></span><span class="line"><span class="cl">      server <span class="nv">ram</span> <span class="o">=</span> <span class="m">653</span> MB
+</span></span><span class="line"><span class="cl">  Pod to Service :
+</span></span><span class="line"><span class="cl">    TCP :
+</span></span><span class="line"><span class="cl">      <span class="nv">bandwidth</span> <span class="o">=</span> <span class="m">1063</span> Mbit/s
+</span></span><span class="line"><span class="cl">      client <span class="nv">cpu</span> <span class="o">=</span> total 80.58% <span class="o">(</span>user 3.89%, nice 0.00%, system 68.36%, iowait 0.05%, steal 8.28%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      server <span class="nv">cpu</span> <span class="o">=</span> total 42.44% <span class="o">(</span>user 2.26%, nice 0.00%, system 40.18%, iowait 0.00%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      client <span class="nv">ram</span> <span class="o">=</span> <span class="m">1008</span> MB
+</span></span><span class="line"><span class="cl">      server <span class="nv">ram</span> <span class="o">=</span> <span class="m">696</span> MB
+</span></span><span class="line"><span class="cl">    UDP :
+</span></span><span class="line"><span class="cl">      <span class="nv">bandwidth</span> <span class="o">=</span> <span class="m">322</span> Mbit/s
+</span></span><span class="line"><span class="cl">      client <span class="nv">cpu</span> <span class="o">=</span> total 78.57% <span class="o">(</span>user 6.24%, nice 0.00%, system 57.02%, iowait 0.18%, steal 15.13%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      server <span class="nv">cpu</span> <span class="o">=</span> total 21.02% <span class="o">(</span>user 2.54%, nice 0.00%, system 18.48%, iowait 0.00%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      client <span class="nv">ram</span> <span class="o">=</span> <span class="m">995</span> MB
+</span></span><span class="line"><span class="cl">      server <span class="nv">ram</span> <span class="o">=</span> <span class="m">668</span> <span class="nv">MB</span>
+</span></span><span class="line"><span class="cl"><span class="o">=========================================================</span>
+</span></span></code></pre></div><p><strong>From worker to worker locally:</strong></p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">knb --verbose --client-node talos-7ye-8j0 --server-node talos-4re-kxo
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="o">=========================================================</span>
+</span></span><span class="line"><span class="cl"> Benchmark <span class="nv">Results</span>
+</span></span><span class="line"><span class="cl"><span class="o">=========================================================</span>
+</span></span><span class="line"><span class="cl"> Name            : knb-3423407
+</span></span><span class="line"><span class="cl"> Date            : 2025-03-18 04:16:29 UTC
+</span></span><span class="line"><span class="cl"> Generator       : knb
+</span></span><span class="line"><span class="cl"> Version         : 1.5.0
+</span></span><span class="line"><span class="cl"> Server          : talos-4re-kxo
+</span></span><span class="line"><span class="cl"> Client          : talos-7ye-8j0
+</span></span><span class="line"><span class="cl"> UDP Socket size : <span class="nv">auto</span>
+</span></span><span class="line"><span class="cl"><span class="o">=========================================================</span>
+</span></span><span class="line"><span class="cl">  Discovered CPU         : Intel<span class="o">(</span>R<span class="o">)</span> Xeon<span class="o">(</span>R<span class="o">)</span> Gold <span class="m">6240</span> CPU @ 2.60GHz
+</span></span><span class="line"><span class="cl">  Discovered Kernel      : 6.12.18-talos
+</span></span><span class="line"><span class="cl">  Discovered k8s version :
+</span></span><span class="line"><span class="cl">  Discovered MTU         : <span class="m">1420</span>
+</span></span><span class="line"><span class="cl">  Idle :
+</span></span><span class="line"><span class="cl">    <span class="nv">bandwidth</span> <span class="o">=</span> <span class="m">0</span> Mbit/s
+</span></span><span class="line"><span class="cl">    client <span class="nv">cpu</span> <span class="o">=</span> total 2.97% <span class="o">(</span>user 1.50%, nice 0.00%, system 1.47%, iowait 0.00%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">    server <span class="nv">cpu</span> <span class="o">=</span> total 3.34% <span class="o">(</span>user 1.72%, nice 0.00%, system 1.62%, iowait 0.00%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">    client <span class="nv">ram</span> <span class="o">=</span> <span class="m">552</span> MB
+</span></span><span class="line"><span class="cl">    server <span class="nv">ram</span> <span class="o">=</span> <span class="m">688</span> MB
+</span></span><span class="line"><span class="cl">  Pod to pod :
+</span></span><span class="line"><span class="cl">    TCP :
+</span></span><span class="line"><span class="cl">      <span class="nv">bandwidth</span> <span class="o">=</span> <span class="m">1868</span> Mbit/s
+</span></span><span class="line"><span class="cl">      client <span class="nv">cpu</span> <span class="o">=</span> total 61.44% <span class="o">(</span>user 2.59%, nice 0.00%, system 58.82%, iowait 0.03%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      server <span class="nv">cpu</span> <span class="o">=</span> total 70.40% <span class="o">(</span>user 2.82%, nice 0.00%, system 67.58%, iowait 0.00%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      client <span class="nv">ram</span> <span class="o">=</span> <span class="m">546</span> MB
+</span></span><span class="line"><span class="cl">      server <span class="nv">ram</span> <span class="o">=</span> <span class="m">801</span> MB
+</span></span><span class="line"><span class="cl">    UDP :
+</span></span><span class="line"><span class="cl">      <span class="nv">bandwidth</span> <span class="o">=</span> <span class="m">912</span> Mbit/s
+</span></span><span class="line"><span class="cl">      client <span class="nv">cpu</span> <span class="o">=</span> total 64.14% <span class="o">(</span>user 3.75%, nice 0.06%, system 60.30%, iowait 0.03%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      server <span class="nv">cpu</span> <span class="o">=</span> total 52.89% <span class="o">(</span>user 4.29%, nice 0.00%, system 48.60%, iowait 0.00%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      client <span class="nv">ram</span> <span class="o">=</span> <span class="m">556</span> MB
+</span></span><span class="line"><span class="cl">      server <span class="nv">ram</span> <span class="o">=</span> <span class="m">679</span> MB
+</span></span><span class="line"><span class="cl">  Pod to Service :
+</span></span><span class="line"><span class="cl">    TCP :
+</span></span><span class="line"><span class="cl">      <span class="nv">bandwidth</span> <span class="o">=</span> <span class="m">1907</span> Mbit/s
+</span></span><span class="line"><span class="cl">      client <span class="nv">cpu</span> <span class="o">=</span> total 58.43% <span class="o">(</span>user 2.15%, nice 0.00%, system 56.25%, iowait 0.00%, steal 0.03%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      server <span class="nv">cpu</span> <span class="o">=</span> total 61.83% <span class="o">(</span>user 2.35%, nice 0.03%, system 59.45%, iowait 0.00%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      client <span class="nv">ram</span> <span class="o">=</span> <span class="m">547</span> MB
+</span></span><span class="line"><span class="cl">      server <span class="nv">ram</span> <span class="o">=</span> <span class="m">813</span> MB
+</span></span><span class="line"><span class="cl">    UDP :
+</span></span><span class="line"><span class="cl">      <span class="nv">bandwidth</span> <span class="o">=</span> <span class="m">887</span> Mbit/s
+</span></span><span class="line"><span class="cl">      client <span class="nv">cpu</span> <span class="o">=</span> total 57.50% <span class="o">(</span>user 3.88%, nice 0.00%, system 53.62%, iowait 0.00%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      server <span class="nv">cpu</span> <span class="o">=</span> total 52.33% <span class="o">(</span>user 4.18%, nice 0.03%, system 48.12%, iowait 0.00%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      client <span class="nv">ram</span> <span class="o">=</span> <span class="m">556</span> MB
+</span></span><span class="line"><span class="cl">      server <span class="nv">ram</span> <span class="o">=</span> <span class="m">685</span> <span class="nv">MB</span>
+</span></span><span class="line"><span class="cl"><span class="o">=========================================================</span>
+</span></span></code></pre></div><p>Interestingly, all our traffic is actually routed through the Kubespan/WireGuard tunnel. For comparison, I created a new local cluster without Kubespan, and the results were different:</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">k get node -o wide
+</span></span><span class="line"><span class="cl">NAME            STATUS   ROLES           AGE   VERSION   INTERNAL-IP   EXTERNAL-IP   OS-IMAGE         KERNEL-VERSION   CONTAINER-RUNTIME
+</span></span><span class="line"><span class="cl">talos-pft-tax   Ready    control-plane   52s   v1.32.0   10.1.1.17     &lt;none&gt;        Talos <span class="o">(</span>v1.9.1<span class="o">)</span>   6.12.6-talos     containerd://2.0.1
+</span></span><span class="line"><span class="cl">talos-tfy-nig   Ready    &lt;none&gt;          49s   v1.32.0   10.1.1.16     &lt;none&gt;        Talos <span class="o">(</span>v1.9.1<span class="o">)</span>   6.12.6-talos     containerd://2.0.1
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">knb --verbose --client-node talos-pft-tax --server-node talos-tfy-nig
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="o">=========================================================</span>
+</span></span><span class="line"><span class="cl"> Benchmark <span class="nv">Results</span>
+</span></span><span class="line"><span class="cl"><span class="o">=========================================================</span>
+</span></span><span class="line"><span class="cl"> Name            : knb-3432162
+</span></span><span class="line"><span class="cl"> Date            : 2025-03-18 04:32:21 UTC
+</span></span><span class="line"><span class="cl"> Generator       : knb
+</span></span><span class="line"><span class="cl"> Version         : 1.5.0
+</span></span><span class="line"><span class="cl"> Server          : talos-tfy-nig
+</span></span><span class="line"><span class="cl"> Client          : talos-pft-tax
+</span></span><span class="line"><span class="cl"> UDP Socket size : <span class="nv">auto</span>
+</span></span><span class="line"><span class="cl"><span class="o">=========================================================</span>
+</span></span><span class="line"><span class="cl">  Discovered CPU         : QEMU Virtual CPU version 2.5+
+</span></span><span class="line"><span class="cl">  Discovered Kernel      : 6.12.6-talos
+</span></span><span class="line"><span class="cl">  Discovered k8s version :
+</span></span><span class="line"><span class="cl">  Discovered MTU         : <span class="m">1450</span>
+</span></span><span class="line"><span class="cl">  Idle :
+</span></span><span class="line"><span class="cl">    <span class="nv">bandwidth</span> <span class="o">=</span> <span class="m">0</span> Mbit/s
+</span></span><span class="line"><span class="cl">    client <span class="nv">cpu</span> <span class="o">=</span> total 3.56% <span class="o">(</span>user 1.85%, nice 0.00%, system 1.62%, iowait 0.09%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">    server <span class="nv">cpu</span> <span class="o">=</span> total 1.41% <span class="o">(</span>user 0.59%, nice 0.00%, system 0.82%, iowait 0.00%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">    client <span class="nv">ram</span> <span class="o">=</span> <span class="m">775</span> MB
+</span></span><span class="line"><span class="cl">    server <span class="nv">ram</span> <span class="o">=</span> <span class="m">401</span> MB
+</span></span><span class="line"><span class="cl">  Pod to pod :
+</span></span><span class="line"><span class="cl">    TCP :
+</span></span><span class="line"><span class="cl">      <span class="nv">bandwidth</span> <span class="o">=</span> <span class="m">6276</span> Mbit/s
+</span></span><span class="line"><span class="cl">      client <span class="nv">cpu</span> <span class="o">=</span> total 23.32% <span class="o">(</span>user 2.97%, nice 0.00%, system 20.24%, iowait 0.11%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      server <span class="nv">cpu</span> <span class="o">=</span> total 25.49% <span class="o">(</span>user 2.13%, nice 0.00%, system 23.36%, iowait 0.00%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      client <span class="nv">ram</span> <span class="o">=</span> <span class="m">709</span> MB
+</span></span><span class="line"><span class="cl">      server <span class="nv">ram</span> <span class="o">=</span> <span class="m">391</span> MB
+</span></span><span class="line"><span class="cl">    UDP :
+</span></span><span class="line"><span class="cl">      <span class="nv">bandwidth</span> <span class="o">=</span> <span class="m">861</span> Mbit/s
+</span></span><span class="line"><span class="cl">      client <span class="nv">cpu</span> <span class="o">=</span> total 55.67% <span class="o">(</span>user 6.55%, nice 0.00%, system 49.02%, iowait 0.05%, steal 0.05%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      server <span class="nv">cpu</span> <span class="o">=</span> total 46.81% <span class="o">(</span>user 7.85%, nice 0.00%, system 38.96%, iowait 0.00%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      client <span class="nv">ram</span> <span class="o">=</span> <span class="m">711</span> MB
+</span></span><span class="line"><span class="cl">      server <span class="nv">ram</span> <span class="o">=</span> <span class="m">382</span> MB
+</span></span><span class="line"><span class="cl">  Pod to Service :
+</span></span><span class="line"><span class="cl">    TCP :
+</span></span><span class="line"><span class="cl">      <span class="nv">bandwidth</span> <span class="o">=</span> <span class="m">6326</span> Mbit/s
+</span></span><span class="line"><span class="cl">      client <span class="nv">cpu</span> <span class="o">=</span> total 24.26% <span class="o">(</span>user 4.05%, nice 0.00%, system 20.11%, iowait 0.10%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      server <span class="nv">cpu</span> <span class="o">=</span> total 25.99% <span class="o">(</span>user 2.22%, nice 0.00%, system 23.77%, iowait 0.00%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      client <span class="nv">ram</span> <span class="o">=</span> <span class="m">693</span> MB
+</span></span><span class="line"><span class="cl">      server <span class="nv">ram</span> <span class="o">=</span> <span class="m">333</span> MB
+</span></span><span class="line"><span class="cl">    UDP :
+</span></span><span class="line"><span class="cl">      <span class="nv">bandwidth</span> <span class="o">=</span> <span class="m">877</span> Mbit/s
+</span></span><span class="line"><span class="cl">      client <span class="nv">cpu</span> <span class="o">=</span> total 52.58% <span class="o">(</span>user 7.26%, nice 0.00%, system 45.27%, iowait 0.05%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      server <span class="nv">cpu</span> <span class="o">=</span> total 46.81% <span class="o">(</span>user 7.76%, nice 0.00%, system 39.05%, iowait 0.00%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      client <span class="nv">ram</span> <span class="o">=</span> <span class="m">705</span> MB
+</span></span><span class="line"><span class="cl">      server <span class="nv">ram</span> <span class="o">=</span> <span class="m">334</span> <span class="nv">MB</span>
+</span></span><span class="line"><span class="cl"><span class="o">=========================================================</span>
+</span></span></code></pre></div><p>Although Kubespan works well out of the box, it does not yet support meshed topologies, where you need to control how traffic is routed for specific node pools.</p>
+<p>There is already an open issue for this, <a href="https://github.com/siderolabs/talos/issues/8364">which you can find here.</a></p>
+<h2 id="kilo">Kilo</h2>
+<p>A solution that supports meshed logical topologies - <a href="https://kilo.squat.ai/">Kilo</a>. It enables you to manage traffic between nodes in multiple datacenters while keeping native networking intact within each datacenter, <a href="https://kilo.squat.ai/docs/topology#logical-groups">for intra-datacenter communication.</a></p>
+<p>The downside is that Kilo requires some customizations, which means additional logic and automation would need to be applied.</p>
+<h2 id="apply-terraform-using-talos-machine-configuration-for-kilo">Apply terraform using Talos machine configuration for Kilo</h2>
+<p>The <code>kilo-controlplane.tpl</code> file has Kubespan disabled and kube-proxy enabled. For the CNI, we deploy Kilo, and we also add a CustomResourceDefinition for <code>peers.kilo.squat.ai</code> in the <code>inlineManifests</code>.</p>
+<p>Update the paths in the <code>talos.tf</code> file by changing <code>controlplane.tpl</code> and <code>worker.tpl</code> to <code>kilo-controlplane.tpl</code> and <code>kilo-worker.tpl</code>, respectively.</p>
+<p>We follow the same process for spinning up the nodes in both AWS and Proxmox.</p>
+<p>Once the masters are ready, Kilo will fail because it can&rsquo;t find the kubeconfig access. This issue arises because we are using Talos instead of plain kubeadm. To fix this:</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">kubectl create configmap kube-proxy --from-file<span class="o">=</span>kubeconfig.conf<span class="o">=</span>kubeconfig -n kube-system
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">kubectl get node -o wide
+</span></span><span class="line"><span class="cl">NAME                 STATUS   ROLES           AGE     VERSION   INTERNAL-IP    EXTERNAL-IP      OS-IMAGE         KERNEL-VERSION   CONTAINER-RUNTIME
+</span></span><span class="line"><span class="cl">aws-controlplane-1   Ready    control-plane   15m     v1.32.3   192.168.1.55   3.73.119.119     Talos <span class="o">(</span>v1.9.5<span class="o">)</span>   6.12.18-talos    containerd://2.0.3
+</span></span><span class="line"><span class="cl">aws-controlplane-2   Ready    control-plane   16m     v1.32.3   192.168.0.75   18.195.244.87    Talos <span class="o">(</span>v1.9.5<span class="o">)</span>   6.12.18-talos    containerd://2.0.3
+</span></span><span class="line"><span class="cl">aws-controlplane-3   Ready    control-plane   16m     v1.32.3   192.168.2.68   18.185.241.183   Talos <span class="o">(</span>v1.9.5<span class="o">)</span>   6.12.18-talos    containerd://2.0.3
+</span></span><span class="line"><span class="cl">talos-8vs-lte        Ready    &lt;none&gt;          2m20s   v1.32.3   10.1.1.22      &lt;none&gt;           Talos <span class="o">(</span>v1.9.5<span class="o">)</span>   6.12.18-talos    containerd://2.0.3
+</span></span><span class="line"><span class="cl">talos-8wf-r6g        Ready    &lt;none&gt;          2m19s   v1.32.3   10.1.1.21      &lt;none&gt;           Talos <span class="o">(</span>v1.9.5<span class="o">)</span>   6.12.18-talos    containerd://2.0.3
+</span></span><span class="line"><span class="cl">talos-ub5-bc2        Ready    &lt;none&gt;          2m14s   v1.32.3   10.1.1.23      &lt;none&gt;           Talos <span class="o">(</span>v1.9.5<span class="o">)</span>   6.12.18-talos    containerd://2.0.3
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">...
+</span></span><span class="line"><span class="cl">kube-system   kilo-286hz  1/1     Running            <span class="m">0</span>             6m46s   10.1.1.22      talos-8vs-lte              &lt;none&gt;           &lt;none&gt;
+</span></span><span class="line"><span class="cl">kube-system   kilo-4h8kn  1/1     Running            <span class="m">0</span>             12m     10.1.1.21      talos-8wf-r6g              &lt;none&gt;           &lt;none&gt;
+</span></span><span class="line"><span class="cl">kube-system   kilo-gcclp  1/1     Running            <span class="m">0</span>             13m     192.168.2.68   aws-controlplane-3         &lt;none&gt;           &lt;none&gt;
+</span></span><span class="line"><span class="cl">kube-system   kilo-rq2sl  1/1     Running            <span class="m">0</span>             4m17s   192.168.1.55   aws-controlplane-1         &lt;none&gt;           &lt;none&gt;
+</span></span></code></pre></div><p>Next, we need to specify the topology, set logical locations, and ensure that at least one node in each location has an IP address that is routable from the other locations.</p>
+<p><strong>For aws control planes (location):</strong></p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="k">for</span> node in <span class="k">$(</span>kubectl get nodes <span class="p">|</span> grep -i aws <span class="p">|</span> awk <span class="s1">&#39;{print $1}&#39;</span><span class="k">)</span><span class="p">;</span> <span class="k">do</span> kubectl annotate node <span class="nv">$node</span> kilo.squat.ai/location<span class="o">=</span><span class="s2">&#34;aws&#34;</span><span class="p">;</span> <span class="k">done</span>
+</span></span></code></pre></div><p><strong>For workers (location):</strong></p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">kubectl annotate node talos-8vs-lte talos-8wf-r6g talos-ub5-bc2 kilo.squat.ai/location<span class="o">=</span><span class="s2">&#34;on-prem&#34;</span>
+</span></span></code></pre></div><p><strong>Endpoint for each location:</strong></p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">kubectl annotate node talos-8vs-lte kilo.squat.ai/force-endpoint<span class="o">=</span><span class="s2">&#34;proxmox-public-ip:51820&#34;</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">kubectl annotate node aws-controlplane-1 kilo.squat.ai/force-endpoint<span class="o">=</span><span class="s2">&#34;3.73.119.119:51820&#34;</span>
+</span></span></code></pre></div><p>Rolling out and checking the network again:</p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">kubectl rollout restart ds/kilo -n kube-system
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">kubectl get po -n network-test
+</span></span><span class="line"><span class="cl">NAME                                                     READY   STATUS    RESTARTS   AGE
+</span></span><span class="line"><span class="cl">echo-a-54dcdd77c-psgqb                                   1/1     Running   <span class="m">0</span>          34s
+</span></span><span class="line"><span class="cl">echo-b-549fdb8f8c-5pjbk                                  1/1     Running   <span class="m">0</span>          34s
+</span></span><span class="line"><span class="cl">echo-b-host-7cfdb688b7-zff5b                             1/1     Running   <span class="m">0</span>          34s
+</span></span><span class="line"><span class="cl">host-to-b-multi-node-clusterip-c54bf67bf-f7d6c           1/1     Running   <span class="m">0</span>          33s
+</span></span><span class="line"><span class="cl">host-to-b-multi-node-headless-55f66fc4c7-kd2wv           1/1     Running   <span class="m">0</span>          33s
+</span></span><span class="line"><span class="cl">pod-to-a-5f56dc8c9b-64k7v                                1/1     Running   <span class="m">0</span>          34s
+</span></span><span class="line"><span class="cl">pod-to-a-allowed-cnp-5dc859fd98-684lh                    1/1     Running   <span class="m">0</span>          34s
+</span></span><span class="line"><span class="cl">pod-to-a-denied-cnp-68976d7584-6w6fn                     1/1     Running   <span class="m">0</span>          34s
+</span></span><span class="line"><span class="cl">pod-to-b-intra-node-nodeport-5884978697-ddtz4            1/1     Running   <span class="m">0</span>          32s
+</span></span><span class="line"><span class="cl">pod-to-b-multi-node-clusterip-7d65578cf5-rx9ws           1/1     Running   <span class="m">0</span>          33s
+</span></span><span class="line"><span class="cl">pod-to-b-multi-node-headless-8557d86d6f-8dqr8            1/1     Running   <span class="m">0</span>          33s
+</span></span><span class="line"><span class="cl">pod-to-b-multi-node-nodeport-7847b5df8f-zjlzt            1/1     Running   <span class="m">0</span>          33s
+</span></span><span class="line"><span class="cl">pod-to-external-1111-797c647566-qnc22                    1/1     Running   <span class="m">0</span>          34s
+</span></span><span class="line"><span class="cl">pod-to-external-fqdn-allow-google-cnp-5688c867dd-9btvt   1/1     Running   <span class="m">0</span>          33s
+</span></span></code></pre></div><h2 id="kilo-knb-benchmark">Kilo knb benchmark</h2>
+<p>Let’s test the network performance by running the same test between the master and worker nodes, as well as between worker nodes.</p>
+<p><strong>Master to worker:</strong></p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">kubectl taint nodes aws-controlplane-1 node-role.kubernetes.io/control-plane:NoSchedule-
+</span></span><span class="line"><span class="cl">knb --verbose --client-node aws-controlplane-1 --server-node talos-8vs-lte
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="o">=========================================================</span>
+</span></span><span class="line"><span class="cl"> Benchmark <span class="nv">Results</span>
+</span></span><span class="line"><span class="cl"><span class="o">=========================================================</span>
+</span></span><span class="line"><span class="cl"> Name            : knb-3461466
+</span></span><span class="line"><span class="cl"> Date            : 2025-03-18 05:25:08 UTC
+</span></span><span class="line"><span class="cl"> Generator       : knb
+</span></span><span class="line"><span class="cl"> Version         : 1.5.0
+</span></span><span class="line"><span class="cl"> Server          : talos-8vs-lte
+</span></span><span class="line"><span class="cl"> Client          : aws-controlplane-1
+</span></span><span class="line"><span class="cl"> UDP Socket size : <span class="nv">auto</span>
+</span></span><span class="line"><span class="cl"><span class="o">=========================================================</span>
+</span></span><span class="line"><span class="cl">  Discovered CPU         : Intel<span class="o">(</span>R<span class="o">)</span> Xeon<span class="o">(</span>R<span class="o">)</span> Gold <span class="m">6240</span> CPU @ 2.60GHz
+</span></span><span class="line"><span class="cl">  Discovered Kernel      : 6.12.18-talos
+</span></span><span class="line"><span class="cl">  Discovered k8s version :
+</span></span><span class="line"><span class="cl">  Discovered MTU         : <span class="m">1420</span>
+</span></span><span class="line"><span class="cl">  Idle :
+</span></span><span class="line"><span class="cl">    <span class="nv">bandwidth</span> <span class="o">=</span> <span class="m">0</span> Mbit/s
+</span></span><span class="line"><span class="cl">    client <span class="nv">cpu</span> <span class="o">=</span> total 15.67% <span class="o">(</span>user 4.70%, nice 0.00%, system 2.74%, iowait 0.44%, steal 7.79%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">    server <span class="nv">cpu</span> <span class="o">=</span> total 2.82% <span class="o">(</span>user 1.41%, nice 0.00%, system 1.41%, iowait 0.00%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">    client <span class="nv">ram</span> <span class="o">=</span> <span class="m">799</span> MB
+</span></span><span class="line"><span class="cl">    server <span class="nv">ram</span> <span class="o">=</span> <span class="m">417</span> MB
+</span></span><span class="line"><span class="cl">  Pod to pod :
+</span></span><span class="line"><span class="cl">    TCP :
+</span></span><span class="line"><span class="cl">      <span class="nv">bandwidth</span> <span class="o">=</span> <span class="m">942</span> Mbit/s
+</span></span><span class="line"><span class="cl">      client <span class="nv">cpu</span> <span class="o">=</span> total 61.10% <span class="o">(</span>user 5.12%, nice 0.00%, system 36.35%, iowait 0.39%, steal 19.24%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      server <span class="nv">cpu</span> <span class="o">=</span> total 22.78% <span class="o">(</span>user 1.35%, nice 0.00%, system 21.43%, iowait 0.00%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      client <span class="nv">ram</span> <span class="o">=</span> <span class="m">787</span> MB
+</span></span><span class="line"><span class="cl">      server <span class="nv">ram</span> <span class="o">=</span> <span class="m">479</span> MB
+</span></span><span class="line"><span class="cl">    UDP :
+</span></span><span class="line"><span class="cl">      <span class="nv">bandwidth</span> <span class="o">=</span> <span class="m">448</span> Mbit/s
+</span></span><span class="line"><span class="cl">      client <span class="nv">cpu</span> <span class="o">=</span> total 75.97% <span class="o">(</span>user 6.76%, nice 0.00%, system 49.81%, iowait 0.28%, steal 19.12%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      server <span class="nv">cpu</span> <span class="o">=</span> total 18.07% <span class="o">(</span>user 2.96%, nice 0.00%, system 15.11%, iowait 0.00%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      client <span class="nv">ram</span> <span class="o">=</span> <span class="m">798</span> MB
+</span></span><span class="line"><span class="cl">      server <span class="nv">ram</span> <span class="o">=</span> <span class="m">391</span> MB
+</span></span><span class="line"><span class="cl">  Pod to Service :
+</span></span><span class="line"><span class="cl">    TCP :
+</span></span><span class="line"><span class="cl">      <span class="nv">bandwidth</span> <span class="o">=</span> <span class="m">1253</span> Mbit/s
+</span></span><span class="line"><span class="cl">      client <span class="nv">cpu</span> <span class="o">=</span> total 69.80% <span class="o">(</span>user 3.58%, nice 0.00%, system 45.60%, iowait 0.36%, steal 20.26%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      server <span class="nv">cpu</span> <span class="o">=</span> total 30.59% <span class="o">(</span>user 1.88%, nice 0.00%, system 28.71%, iowait 0.00%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      client <span class="nv">ram</span> <span class="o">=</span> <span class="m">787</span> MB
+</span></span><span class="line"><span class="cl">      server <span class="nv">ram</span> <span class="o">=</span> <span class="m">592</span> MB
+</span></span><span class="line"><span class="cl">    UDP :
+</span></span><span class="line"><span class="cl">      <span class="nv">bandwidth</span> <span class="o">=</span> <span class="m">478</span> Mbit/s
+</span></span><span class="line"><span class="cl">      client <span class="nv">cpu</span> <span class="o">=</span> total 80.83% <span class="o">(</span>user 6.97%, nice 0.00%, system 53.98%, iowait 0.25%, steal 19.63%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      server <span class="nv">cpu</span> <span class="o">=</span> total 18.77% <span class="o">(</span>user 2.70%, nice 0.03%, system 16.04%, iowait 0.00%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      client <span class="nv">ram</span> <span class="o">=</span> <span class="m">795</span> MB
+</span></span><span class="line"><span class="cl">      server <span class="nv">ram</span> <span class="o">=</span> <span class="m">391</span> <span class="nv">MB</span>
+</span></span><span class="line"><span class="cl"><span class="o">=========================================================</span>
+</span></span></code></pre></div><p><strong>Worker to worker:</strong></p>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl">knb --verbose --client-node talos-8vs-lte --server-node talos-8wf-r6g
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl"><span class="o">=========================================================</span>
+</span></span><span class="line"><span class="cl"> Benchmark <span class="nv">Results</span>
+</span></span><span class="line"><span class="cl"><span class="o">=========================================================</span>
+</span></span><span class="line"><span class="cl"> Name            : knb-3467118
+</span></span><span class="line"><span class="cl"> Date            : 2025-03-18 05:27:23 UTC
+</span></span><span class="line"><span class="cl"> Generator       : knb
+</span></span><span class="line"><span class="cl"> Version         : 1.5.0
+</span></span><span class="line"><span class="cl"> Server          : talos-8wf-r6g
+</span></span><span class="line"><span class="cl"> Client          : talos-8vs-lte
+</span></span><span class="line"><span class="cl"> UDP Socket size : <span class="nv">auto</span>
+</span></span><span class="line"><span class="cl"><span class="o">=========================================================</span>
+</span></span><span class="line"><span class="cl">  Discovered CPU         : Intel<span class="o">(</span>R<span class="o">)</span> Xeon<span class="o">(</span>R<span class="o">)</span> Gold <span class="m">6240</span> CPU @ 2.60GHz
+</span></span><span class="line"><span class="cl">  Discovered Kernel      : 6.12.18-talos
+</span></span><span class="line"><span class="cl">  Discovered k8s version :
+</span></span><span class="line"><span class="cl">  Discovered MTU         : <span class="m">1420</span>
+</span></span><span class="line"><span class="cl">  Idle :
+</span></span><span class="line"><span class="cl">    <span class="nv">bandwidth</span> <span class="o">=</span> <span class="m">0</span> Mbit/s
+</span></span><span class="line"><span class="cl">    client <span class="nv">cpu</span> <span class="o">=</span> total 2.57% <span class="o">(</span>user 1.29%, nice 0.00%, system 1.28%, iowait 0.00%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">    server <span class="nv">cpu</span> <span class="o">=</span> total 2.05% <span class="o">(</span>user 1.10%, nice 0.00%, system 0.95%, iowait 0.00%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">    client <span class="nv">ram</span> <span class="o">=</span> <span class="m">416</span> MB
+</span></span><span class="line"><span class="cl">    server <span class="nv">ram</span> <span class="o">=</span> <span class="m">521</span> MB
+</span></span><span class="line"><span class="cl">  Pod to pod :
+</span></span><span class="line"><span class="cl">    TCP :
+</span></span><span class="line"><span class="cl">      <span class="nv">bandwidth</span> <span class="o">=</span> <span class="m">8409</span> Mbit/s
+</span></span><span class="line"><span class="cl">      client <span class="nv">cpu</span> <span class="o">=</span> total 17.34% <span class="o">(</span>user 1.85%, nice 0.00%, system 15.49%, iowait 0.00%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      server <span class="nv">cpu</span> <span class="o">=</span> total 22.70% <span class="o">(</span>user 1.96%, nice 0.00%, system 20.74%, iowait 0.00%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      client <span class="nv">ram</span> <span class="o">=</span> <span class="m">398</span> MB
+</span></span><span class="line"><span class="cl">      server <span class="nv">ram</span> <span class="o">=</span> <span class="m">508</span> MB
+</span></span><span class="line"><span class="cl">    UDP :
+</span></span><span class="line"><span class="cl">      <span class="nv">bandwidth</span> <span class="o">=</span> <span class="m">1403</span> Mbit/s
+</span></span><span class="line"><span class="cl">      client <span class="nv">cpu</span> <span class="o">=</span> total 36.43% <span class="o">(</span>user 3.27%, nice 0.00%, system 33.16%, iowait 0.00%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      server <span class="nv">cpu</span> <span class="o">=</span> total 35.20% <span class="o">(</span>user 5.36%, nice 0.00%, system 29.84%, iowait 0.00%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      client <span class="nv">ram</span> <span class="o">=</span> <span class="m">405</span> MB
+</span></span><span class="line"><span class="cl">      server <span class="nv">ram</span> <span class="o">=</span> <span class="m">542</span> MB
+</span></span><span class="line"><span class="cl">  Pod to Service :
+</span></span><span class="line"><span class="cl">    TCP :
+</span></span><span class="line"><span class="cl">      <span class="nv">bandwidth</span> <span class="o">=</span> <span class="m">8366</span> Mbit/s
+</span></span><span class="line"><span class="cl">      client <span class="nv">cpu</span> <span class="o">=</span> total 21.10% <span class="o">(</span>user 1.64%, nice 0.04%, system 19.42%, iowait 0.00%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      server <span class="nv">cpu</span> <span class="o">=</span> total 22.15% <span class="o">(</span>user 1.85%, nice 0.00%, system 20.30%, iowait 0.00%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      client <span class="nv">ram</span> <span class="o">=</span> <span class="m">398</span> MB
+</span></span><span class="line"><span class="cl">      server <span class="nv">ram</span> <span class="o">=</span> <span class="m">515</span> MB
+</span></span><span class="line"><span class="cl">    UDP :
+</span></span><span class="line"><span class="cl">      <span class="nv">bandwidth</span> <span class="o">=</span> <span class="m">1349</span> Mbit/s
+</span></span><span class="line"><span class="cl">      client <span class="nv">cpu</span> <span class="o">=</span> total 36.52% <span class="o">(</span>user 3.21%, nice 0.00%, system 33.31%, iowait 0.00%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      server <span class="nv">cpu</span> <span class="o">=</span> total 34.03% <span class="o">(</span>user 5.38%, nice 0.00%, system 28.65%, iowait 0.00%, steal 0.00%<span class="o">)</span>
+</span></span><span class="line"><span class="cl">      client <span class="nv">ram</span> <span class="o">=</span> <span class="m">414</span> MB
+</span></span><span class="line"><span class="cl">      server <span class="nv">ram</span> <span class="o">=</span> <span class="m">535</span> <span class="nv">MB</span>
+</span></span><span class="line"><span class="cl"><span class="o">=========================================================</span>
+</span></span></code></pre></div><h2 id="conclusion">Conclusion</h2>
+<p>We can see that the nodes are aware of each other and use the internal connection based on their logical location, as demonstrated in the diagram below <em><a href="https://kilo.squat.ai/docs/kgctl#graph">Generated using this </a></em>:</p>
+<p><img src="/blog/hybrid-k8s-talos-kubespan-kilo/kilo-topology.png" alt="Kilo topology graph with one AWS leader and one on-prem leader joined over WireGuard"></p>
+<p>To conclude, since it&rsquo;s not possible to set annotations in advance for the nodes, automating the process completely when Talos/Kubeadm is bootstrapped could be problematic. This would still require an additional layer to set up the mesh. From this perspective, Kubespan is much easier to implement, but it currently doesn&rsquo;t support logical separation.</p>
+<h2 id="delete-cluster">Delete cluster</h2>
+<div class="highlight"><pre tabindex="0" class="chroma"><code class="language-bash" data-lang="bash"><span class="line"><span class="cl"><span class="c1"># Delete VMs</span>
+</span></span><span class="line"><span class="cl"><span class="k">for</span> id in <span class="o">{</span>1001..1003<span class="o">}</span><span class="p">;</span> <span class="k">do</span>
+</span></span><span class="line"><span class="cl">  qm stop <span class="nv">$id</span> <span class="o">&amp;&amp;</span> qm destroy <span class="nv">$id</span>
+</span></span><span class="line"><span class="cl"><span class="k">done</span>
+</span></span><span class="line"><span class="cl">
+</span></span><span class="line"><span class="cl">terraform destroy -auto-approve -var-file<span class="o">=</span>vars/dev.tfvars
+</span></span></code></pre></div><h2 id="references">References</h2>
+<ul>
+<li><a href="https://github.com/isovalent/terraform-aws-talos">https://github.com/isovalent/terraform-aws-talos</a></li>
+<li><a href="https://github.com/pfenerty/talos-aws-terraform">https://github.com/pfenerty/talos-aws-terraform</a></li>
+<li><a href="https://dev.to/sergelogvinov/kubernetes-on-hybrid-cloud-talos-network-51lo">https://dev.to/sergelogvinov/kubernetes-on-hybrid-cloud-talos-network-51lo</a></li>
+<li><a href="https://dev.to/sergelogvinov/kubernetes-on-hybrid-cloud-network-design-3m9f">https://dev.to/sergelogvinov/kubernetes-on-hybrid-cloud-network-design-3m9f</a></li>
+<li><a href="https://www.talos.dev/v1.9/talos-guides/network/kubespan/">https://www.talos.dev/v1.9/talos-guides/network/kubespan/</a></li>
+<li><a href="https://kilo.squat.ai/">https://kilo.squat.ai/</a></li>
+</ul>
+
+</article>
+
+</main>
+</body>
+</html>

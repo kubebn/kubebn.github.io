@@ -1,0 +1,14 @@
+[tools]
+pandoc = "3.15"
+hugo = "0.173.2"
+
+[env]
+CHROME = "{% if os() == 'macos' %}/Applications/Google Chrome.app/Contents/MacOS/Google Chrome{% else %}google-chrome{% endif %}"
+
+[tasks.build]
+description = "Build the CV, PDFs and blog into _site/"
+run = "./build.sh"
+
+[tasks.blog]
+description = "Preview the blog, drafts included, at http://localhost:1313/blog/"
+run = "hugo server --source blog --buildDrafts"

@@ -1,0 +1,26 @@
+baseURL = "https://kubebn.github.io/blog/"
+locale = "en"
+title = "Boriss Novickovs - Blog"
+capitalizeListTitles = false
+disableKinds = ["section"]
+
+[taxonomies]
+tag = "tags"
+
+[markup.highlight]
+noClasses = false
+
+# Line breaks in the text are kept, as on dev.to.
+[markup.goldmark.renderer]
+hardWraps = true
+
+# The blog uses the CV's fonts and colours.
+[[module.mounts]]
+source = "static"
+target = "static"
+[[module.mounts]]
+source = "../site/base.css"
+target = "static/base.css"
+[[module.mounts]]
+source = "../site/fonts"
+target = "static/fonts"
