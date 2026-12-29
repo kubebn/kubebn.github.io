@@ -6,6 +6,7 @@
 <meta name="color-scheme" content="light dark">
 <title>{{ if .IsHome }}{{ .Site.Title }}{{ else }}{{ .Title }} - Boriss Novickovs{{ end }}</title>
 {{ with .Description }}<meta name="description" content="{{ . }}">{{ end }}
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="canonical" href="{{ .Permalink }}">
 <link rel="alternate" type="application/rss+xml" title="{{ .Site.Title }}" href="{{ "index.xml" | absURL }}">
 <link rel="stylesheet" href="{{ "base.css" | relURL }}">

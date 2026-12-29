@@ -8,7 +8,7 @@ cd "$(dirname "$0")"
 
 rm -rf _site
 mkdir _site
-cp -R site/base.css site/cv.css site/fonts _site/
+cp -R site/base.css site/cv.css site/favicon.svg site/fonts _site/
 
 # "Updated" is when cv.md last changed, not when the site was last built.
 if [ -n "$(git status --porcelain -- cv.md)" ]; then

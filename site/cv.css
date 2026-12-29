@@ -1,5 +1,6 @@
 a { white-space: nowrap; }
-nav { float: right; display: flex; gap: 1.25rem; padding-top: .8rem; font-size: .85rem; color: var(--soft); }
+nav { display: flex; justify-content: flex-end; gap: 1rem; margin-top: -1.75rem; font-size: .85rem; }
+nav a { color: var(--soft); }
 .photo { float: right; width: 22mm; height: 27.5mm; object-fit: cover; margin-left: 2mm; }
 
 h1 { margin: 0; font-size: 2rem; line-height: 1.25; letter-spacing: -.02em; }
@@ -22,7 +23,7 @@ footer { margin-top: 3rem; font-size: .85rem; color: var(--soft); }
 
 @media screen and (max-width: 640px) {
   ul { padding-left: 1.2rem; }
-  nav { float: none; padding: 0 0 1rem; }
+  nav { justify-content: flex-start; margin-bottom: 1rem; }
   h3 { flex-direction: column; gap: 0; }
   a { white-space: normal; overflow-wrap: anywhere; }
 }
